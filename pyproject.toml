@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agent-blackbox"
 version = "0.1.0"
-description = "Record, replay, and fork checkpointable AI workflows locally."
+description = "Change one recorded tool answer and see if the decision changes."
 requires-python = ">=3.11"
 dependencies = ["pydantic>=2.10,<3"]
 license = "MIT"

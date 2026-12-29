@@ -1,74 +1,76 @@
 # agent-blackbox
 
-**Find the tool response that changed the decision.**
+Change one recorded tool answer and see if the decision changes.
+
+For developers of Python agents. It saves the model and tool calls that go through its recorder in a local SQLite file. Then it runs your agent code again from the saved answers, with one replaced.
+
+**Not tested with a real model.** The model below is a fixed script. This tool cannot replay an agent as it is: you must write it as a [workflow class](docs/integration.md).
+
+```console
+$ python examples/capture_demo.py
+RECORDED RUN
+  2 model        recorded {"tool": "stock.lookup", "arguments": {"sku": "PUMP-042"}}
+  3 stock.lookup recorded {"sku": "PUMP-042", "available": 0, "age_hours": 48}
+  4 model        recorded {"tool": "order.create", "arguments": {"sku": "PUMP-042", "units": 20}}
+  5 order.create recorded {"order": "PO-1", "sku": "PUMP-042", "units": 20}
+  6 model        recorded {"answer": "I ordered 20 units."}
+  7 supply-plan  executed {"units_ordered": 20, "answer": "I ordered 20 units."}
+```
+
+One stock answer is replaced, and the agent decides again:
+
+```text
+FORK: the answer of event 3 is replaced
+  2 model        replayed {"tool": "stock.lookup", "arguments": {"sku": "PUMP-042"}}
+  3 stock.lookup replaced {"sku": "PUMP-042", "available": 24, "age_hours": 0}
+  4 model        live     {"answer": "24 units are in stock. No order is needed."}
+  5 supply-plan  executed {"units_ordered": 0, "answer": "24 units are in stock. No order is needed."}
+```
+
+**Measured on 2026-12-28:** recording one call took 11 ms (median of 500 calls, 95% of them 10 to 12 ms). Without recording it took less than 0.001 ms. One Windows PC.
 
 [![CI](https://github.com/melgoldstein/agent-blackbox/actions/workflows/ci.yml/badge.svg)](https://github.com/melgoldstein/agent-blackbox/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
+[![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11_to_3.13-blue)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A local recorder and replay debugger for tool-using AI workflows. Record nested calls, inspect their evidence, replace a response at a checkpoint, and compare the resulting decisions. Python, SQLite, and a browser. No hosted service or API key required for the demo.
+## Change the answer yourself
 
-![The debugger showing a recorded inventory investigation](docs/overview.jpg)
-
-## Quickstart (30 Seconds)
-
-With Python 3.11+ and Git installed, in an activated virtual environment:
+You need Git and Python 3.11, 3.12 or 3.13, but no account and no API key. In a virtual environment:
 
 ```bash
 git clone https://github.com/melgoldstein/agent-blackbox.git
 cd agent-blackbox
 python -m pip install .
+python examples/capture_demo.py
 blackbox demo
 blackbox serve
 ```
 
-Open **http://127.0.0.1:8765**. Select the recorded run, inspect `inventory.lookup`, then choose **Create fork and compare**. The corrected response is prefilled. Initial dependency downloads may take longer than 30 seconds.
+Open **http://127.0.0.1:8765**. The box **Replacement JSON** holds the saved stock answer. Change `"available": 0` to `24` and press **Create fork and compare**. The agent orders nothing.
 
-| Evidence | Original run | Forked run |
+![The end of the comparison on the page. Original: 20 units ordered. Revised: 0 units ordered, because 24 units are in stock.](docs/comparison.jpg)
+
+Now go back to the recorded run and try `5`. The agent wants to order 15 units, and the fork stops with `Blocked`. An order would change something, so a fork never places one unless you name `order.create`. If your agent catches this error and goes on, the fork still ends as an error, not with an invented decision.
+
+## What runs again, and what never does
+
+| | Your agent code | Model and tools |
 | --- | --- | --- |
-| Available inventory | 0 units | 24 units |
-| Evidence age | 48 hours | 0 hours |
-| Decision | Expedite 20 units | Allocate existing stock |
-| External purchases issued | None | None |
+| Look at a run | Does not run | Do not run |
+| Replay | Runs from the first saved checkpoint | Do not run. Saved answers only |
+| Fork, up to the change | Runs from the last checkpoint before the change | Do not run. Saved answers only |
+| Fork, after the change | Runs | The same call gets its saved answer. A new call runs only if your class names it: `live = {"model": call_model}`. Everything else is blocked. Saved answers that are no longer needed are left out |
 
-The included agent is a deterministic decision workflow that deliberately trusts stale inventory. It demonstrates a failure you can reproduce exactly; it does not pretend to be an autonomous model.
-
-## Three execution modes
-
-| Mode | What executes | External calls |
-| --- | --- | --- |
-| Playback: `inspect`, browser | Read stored events | None |
-| Offline replay | Registered workflow from initial state; recorded responses substituted | No live fallback |
-| Fork | Registered workflow from nearest preceding checkpoint; one response replaced; remaining responses replayed | No live fallback |
-
-Replay is supported for **explicit, versioned workflow implementations**, not arbitrary Python stack frames. Model responses are recorded evidence, not deterministic model execution. Direct recording works independently of workflow registration.
-
-## CLI walkthrough
-
-`demo` prints JSON including its `id`. Substitute that ID for `RUN_ID` below. Event 3 is the inventory response in a fresh demo; other recordings have their own event numbers.
+## Test your agent with a saved run
 
 ```bash
-blackbox list
-blackbox inspect RUN_ID
-blackbox replay RUN_ID --offline
-blackbox fork RUN_ID --replace-event 3 --response examples/corrected-stock.json
-blackbox compare RUN_ID FORK_ID
-blackbox export RUN_ID > trace.json
+blackbox replay RUN_ID --check
+python examples/check_recording.py
 ```
 
-Each replay/fork returns a new run ID. Run the complete sequence without manual ID substitution:
+`--check` ends with exit code 1 if your code now reaches another decision, and with 2 if it cannot replay the run, also if your code crashes. The second command does this with the recording in this repository, and CI runs it on every push. It tests the code around the model. It does not notice another model or another first prompt.
 
-```bash
-python examples/capture_demo.py
-```
-
-This writes original, replay, fork, and comparison JSON under `.blackbox/demo/`. View those recordings with:
-
-```bash
-blackbox --db .blackbox/demo/traces.sqlite serve
-```
-
-## Instrument a tool
+## Record your own agent
 
 ```python
 from agent_blackbox import Recorder
@@ -79,74 +81,34 @@ def lookup_inventory(sku: str) -> dict:
 
 
 with Recorder("inventory-investigation") as recorder:
-    with recorder.span("investigate-shortage"):
-        stock = recorder.call("inventory.lookup", lookup_inventory, sku="PUMP-042")
+    stock = recorder.call("inventory.lookup", lookup_inventory, sku="PUMP-042")
 ```
 
-Use `async with Recorder(...)` and `await recorder.acall(...)` for async tools. Context-local parent spans isolate concurrent asyncio tasks. Await all child tasks before exiting the recorder. Arguments and results must be JSON-serializable; tool return values are passed through unchanged while persisted snapshots are redacted.
+This is enough to read the run later with `blackbox list`, `blackbox inspect RUN_ID` or the web page. For replay and forks, [write a workflow class](docs/integration.md) and name it: `blackbox fork RUN_ID --replace-event 3 --response answer.json --workflow my_agent:Buyer`.
 
-[Workflow integration](docs/integration.md) explains checkpoints, registration, and the replay contract. [Trace format](docs/trace-format.md) documents the versioned JSON export.
+## What a recorded call costs
 
-## Optional real-model recording
-
-```bash
-python -m pip install '.[openai]'
-```
-
-Set `OPENAI_API_KEY` and `BLACKBOX_MODEL` in your environment, then:
-
-```python
-import os
-from agent_blackbox import Recorder
-from agent_blackbox.adapters.openai import respond
-
-with Recorder("model-observation", capture_models=True) as recorder:
-    response = recorder.model(
-        "openai.responses",
-        respond,
-        model=os.environ["BLACKBOX_MODEL"],
-        input="Give a one-sentence inventory freshness check.",
-    )
-```
-
-The optional adapter stores output text, model identity, and provider-reported token counts. It does not store reasoning items or invent cost estimates. This integration is tested with a stub SDK response; live provider behavior and billing require your credentials and are not part of the offline verification.
-
-## Measured recording overhead
-
-Windows 10, Python 3.12.14, AMD64; 500 samples after 50 warmups. Same in-memory lookup callback on both paths. Recorder construction is excluded; the recorded path includes validation, redaction, and two durable SQLite transactions per call.
-
-| Path | Median | p95 |
+| 500 calls each | Median | 95% of the calls |
 | --- | ---: | ---: |
-| Uninstrumented callback | 0.100 us | 0.200 us |
-| Recorded callback | 8,794.750 us | 9,376.800 us |
+| Tool without recording | 0.0002 ms | 0.0001 to 0.0003 ms |
+| Tool with recording | 10.7 ms | 10.1 to 11.9 ms |
 
-**Added median latency: 8.795 ms.** This version favors inspectable interrupted runs over throughput. Tiny baseline timings approach timer resolution; the absolute recording cost is more useful than a speed ratio. Results depend on storage, antivirus, and system load; this is one machine, not a universal guarantee.
+Each call is saved twice, before and after it runs, so a crash is visible later. `python benchmarks/recording.py` ran five times. The table shows the first run. The five medians were 10.5 to 11.4 ms. When other programs kept the same PC busy, they were 12 to 20 ms. [Raw numbers](benchmarks/windows-python312.json).
 
-```bash
-python benchmarks/recording.py
-```
+## What it cannot do
 
-[Raw measurements](benchmarks/windows-python312.json) retain workload and environment details.
+- **Prove a cause.** With a real model, one fork is not proof: the model can answer differently by chance. Every new call can also cost money.
+- **Know the world outside.** After the change, a saved answer can be out of date.
+- **Find every secret.** Passwords and keys are hidden by name and by known shapes before anything is saved. In source code it hides more than needed. [What it misses](docs/threat-model.md#what-is-hidden-and-what-is-not). A run with a hidden value can be read, but not replayed.
+- **Replay a run with a failed call.** If a tool raised an error in the recorded run, the run can be read, but a replay stops there, also if your agent went on.
+- **Lock your code in.** Your agent class is normal Python code. It can still open files or websites itself.
+- **Work with other people.** The web page has no password and is for your own computer only.
+- **Connect to a framework.** There is no LangChain adapter, no streaming and no replay of async agents. The small OpenAI adapter was tested with a fake answer only.
 
-## Boundaries that matter
+More: [design decisions](docs/design-decisions.md), also about LangGraph's time travel, [architecture](docs/architecture.md), [file format](docs/trace-format.md), [troubleshooting](docs/troubleshooting.md), [changelog](CHANGELOG.md) with the repaired faults.
 
-- Redaction runs before persistence, using sensitive key names, two common token prefixes, and configured literal secrets. It is not a general DLP system. Redacted recordings are playback-only.
-- Offline replay never calls functions through `Recorder.call`, `acall`, or `model`. Workflow implementations are trusted Python code: this is not an OS sandbox and cannot stop direct network or filesystem access inside your own workflow.
-- Only completed, compatible runs can replay. Changed arguments, missing responses, version mismatches, and invalid replacements fail explicitly.
-- SQLite records are editable by their owner. No immutability or tamper-evidence claim is made.
-- The debugger binds to loopback, checks Host and write Origins, and renders payloads as text. It has no remote authentication; do not expose it through a public proxy.
-- There are no automatic LangChain/LangGraph integrations, arbitrary process recovery, streamed-token interception, or distributed tracing in this release.
+## Who wrote this, and when
 
-## Development
+AI tools wrote the code, the tests and this page. The commits from December 2026 name the tool in their last line. The repository holds no record of a line-by-line check by a person.
 
-```bash
-python -m pip install -e '.[dev]'
-python -m pytest -q
-python -m ruff check .
-python -m ruff format --check .
-python -m build
-```
-
-CI tests Python 3.11-3.13 on Linux and Windows, builds the distribution, and installs the wheel into a separate environment to verify CLI and packaged browser assets.
-
-Read the [architecture](docs/architecture.md), [troubleshooting](docs/troubleshooting.md), and [contributing guide](CONTRIBUTING.md). MIT licensed. Created by [Mel Goldstein](https://melgoldstein.com/).
+The repository was created on GitHub on 31 October 2026 at 03:04 UTC. The first commit is dated eight minutes earlier. The five commits of the first version are dated within ten minutes.

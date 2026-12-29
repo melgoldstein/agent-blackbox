@@ -1,11 +1,13 @@
 import json
 import threading
+from typing import get_args
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 
 from agent_blackbox import Store
+from agent_blackbox.schema import Event
 from agent_blackbox.server import make_server
 
 
@@ -46,9 +48,28 @@ def test_browser_api_roundtrip(server):
         },
     )
     assert fork["parent_run"] == original["id"]
-    assert fork["events"][-1]["result"]["action"] == "allocate_existing_stock"
+    assert fork["events"][-1]["result"]["units_ordered"] == 0
     with urlopen(server + f"/api/compare?left={original['id']}&right={fork['id']}") as response:
-        assert len(json.load(response)["changes"]) == 2
+        changes = json.load(response)["changes"]
+    assert [changes[0]["original_event"], changes[-1]["original_event"]] == [3, 7]
+    assert changes[-1]["before"]["result"]["units_ordered"] == 20
+
+
+def test_a_blocked_fork_tells_the_page_why(server):
+    original = request(server, "/api/demo", {})
+    stock = {"sku": "PUMP-042", "available": 5, "age_hours": 0}
+    with pytest.raises(HTTPError) as caught:
+        request(server, "/api/fork", {"run_id": original["id"], "event": 3, "response": stock})
+    assert caught.value.code == 400
+    assert "Blocked" in json.load(caught.value)["error"]
+
+
+def test_the_page_fits_every_workflow(server):
+    with urlopen(server) as response:
+        page = response.read().decode()
+    assert "PUMP-042" not in page
+    for origin in get_args(Event.model_fields["origin"].annotation):
+        assert f">{origin}</span>" in page
 
 
 def test_cross_origin_write_blocked(server):

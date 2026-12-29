@@ -1,17 +1,26 @@
 {
-  "python": "3.12.14",
-  "platform": "Windows-10-10.0.19045-SP0",
+  "measured_on": "2026-12-28",
+  "python": "3.12.16",
+  "platform": "Windows-11-10.0.26300-SP0",
   "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
   "samples": 500,
   "warmup": 50,
   "workload": "Synchronous in-memory lookup; recorded path includes two SQLite WAL commits per call; run setup excluded",
   "baseline": {
-    "median_us": 0.1,
-    "p95_us": 0.2
+    "median_us": 0.2,
+    "p95_us": 0.3,
+    "middle_95_percent_us": [
+      0.1,
+      0.3
+    ]
   },
   "recorded": {
-    "median_us": 8794.75,
-    "p95_us": 9376.8
+    "median_us": 10656.5,
+    "p95_us": 11764.1,
+    "middle_95_percent_us": [
+      10081.7,
+      11928.9
+    ]
   },
-  "median_added_us": 8794.65
+  "median_added_us": 10656.3
 }

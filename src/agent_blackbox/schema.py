@@ -17,11 +17,11 @@ class Event(BaseModel):
     name: str
     arguments: JsonValue = None
     result: JsonValue = None
-    status: Literal["running", "ok", "error", "cancelled"] = "running"
+    status: Literal["running", "ok", "error", "cancelled", "unstored"] = "running"
     error: str | None = None
     start_ns: int
     duration_ns: int = Field(default=0, ge=0)
-    origin: Literal["recorded", "replayed", "replaced", "executed"] = "recorded"
+    origin: Literal["recorded", "replayed", "replaced", "executed", "live"] = "recorded"
     adapter_version: str = "1"
     usage: dict[str, int] | None = None
 
@@ -37,5 +37,10 @@ class Run(BaseModel):
     workflow_version: str | None = None
     policy: Literal["record", "offline", "fork"] = "record"
     created_at: str
-    status: Literal["running", "ok", "error", "cancelled"] = "running"
+    # "diverged": a replay finished, but its checkpoints or decisions differ from the recording.
+    status: Literal["running", "ok", "error", "cancelled", "diverged"] = "running"
+    # Field names the user added to the redactor. A replay or fork hides them again.
+    redaction_keys: list[str] = Field(default_factory=list)
+    # True if there were more rules (secret texts, an own class). They are never saved.
+    own_redactor: bool = False
     events: list[Event] = Field(default_factory=list)

@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "id": "5cfd888ea68c459a9186e4106cf9bf4d",
+  "name": "buying-agent",
+  "parent_run": null,
+  "fork_checkpoint": null,
+  "workflow": "buying-agent",
+  "workflow_version": "1",
+  "policy": "record",
+  "created_at": "2026-12-28T19:13:39.776012+00:00",
+  "status": "ok",
+  "redaction_keys": [],
+  "own_redactor": false,
+  "events": [
+    {
+      "seq": 1,
+      "parent": null,
+      "kind": "checkpoint",
+      "name": "start",
+      "arguments": null,
+      "result": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "We need 20 units of PUMP-042. Order only what is missing."
+          }
+        ]
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219788034500,
+      "duration_ns": 209100,
+      "origin": "executed",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 2,
+      "parent": null,
+      "kind": "model",
+      "name": "model",
+      "arguments": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "We need 20 units of PUMP-042. Order only what is missing."
+          }
+        ]
+      },
+      "result": {
+        "tool": "stock.lookup",
+        "arguments": {
+          "sku": "PUMP-042"
+        }
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219800063400,
+      "duration_ns": 149900,
+      "origin": "recorded",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 3,
+      "parent": null,
+      "kind": "tool",
+      "name": "stock.lookup",
+      "arguments": {
+        "sku": "PUMP-042"
+      },
+      "result": {
+        "sku": "PUMP-042",
+        "available": 0,
+        "age_hours": 48
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219821132500,
+      "duration_ns": 98400,
+      "origin": "recorded",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 4,
+      "parent": null,
+      "kind": "model",
+      "name": "model",
+      "arguments": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "We need 20 units of PUMP-042. Order only what is missing."
+          },
+          {
+            "role": "assistant",
+            "tool": "stock.lookup",
+            "arguments": {
+              "sku": "PUMP-042"
+            }
+          },
+          {
+            "role": "tool",
+            "tool": "stock.lookup",
+            "content": {
+              "sku": "PUMP-042",
+              "available": 0,
+              "age_hours": 48
+            }
+          }
+        ]
+      },
+      "result": {
+        "tool": "order.create",
+        "arguments": {
+          "sku": "PUMP-042",
+          "units": 20
+        }
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219876837000,
+      "duration_ns": 117900,
+      "origin": "recorded",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 5,
+      "parent": null,
+      "kind": "tool",
+      "name": "order.create",
+      "arguments": {
+        "sku": "PUMP-042",
+        "units": 20
+      },
+      "result": {
+        "order": "PO-1",
+        "sku": "PUMP-042",
+        "units": 20
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219912434800,
+      "duration_ns": 89800,
+      "origin": "recorded",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 6,
+      "parent": null,
+      "kind": "model",
+      "name": "model",
+      "arguments": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "We need 20 units of PUMP-042. Order only what is missing."
+          },
+          {
+            "role": "assistant",
+            "tool": "stock.lookup",
+            "arguments": {
+              "sku": "PUMP-042"
+            }
+          },
+          {
+            "role": "tool",
+            "tool": "stock.lookup",
+            "content": {
+              "sku": "PUMP-042",
+              "available": 0,
+              "age_hours": 48
+            }
+          },
+          {
+            "role": "assistant",
+            "tool": "order.create",
+            "arguments": {
+              "sku": "PUMP-042",
+              "units": 20
+            }
+          },
+          {
+            "role": "tool",
+            "tool": "order.create",
+            "content": {
+              "order": "PO-1",
+              "sku": "PUMP-042",
+              "units": 20
+            }
+          }
+        ]
+      },
+      "result": {
+        "answer": "I ordered 20 units."
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485219932481400,
+      "duration_ns": 104200,
+      "origin": "recorded",
+      "adapter_version": "1",
+      "usage": null
+    },
+    {
+      "seq": 7,
+      "parent": null,
+      "kind": "decision",
+      "name": "supply-plan",
+      "arguments": null,
+      "result": {
+        "answer": "I ordered 20 units.",
+        "units_ordered": 20
+      },
+      "status": "ok",
+      "error": null,
+      "start_ns": 1798485220110514700,
+      "duration_ns": 66200,
+      "origin": "executed",
+      "adapter_version": "1",
+      "usage": null
+    }
+  ]
+}

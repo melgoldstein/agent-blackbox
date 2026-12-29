@@ -5,6 +5,7 @@ import platform
 import statistics
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 from agent_blackbox import Recorder, Store
@@ -22,6 +23,9 @@ def summarize(timings: list[float]) -> dict:
     return {
         "median_us": round(statistics.median(ordered), 3),
         "p95_us": round(ordered[int(0.95 * (len(ordered) - 1))], 3),
+        "middle_95_percent_us": [
+            round(ordered[int(share * (len(ordered) - 1))], 3) for share in (0.025, 0.975)
+        ],
     }
 
 
@@ -42,6 +46,7 @@ with tempfile.TemporaryDirectory() as directory:
     with Recorder("benchmark", store=store) as recorder:
         recorded = measure(lambda: recorder.call("inventory.lookup", lookup, sku="PUMP-042"))
     report = {
+        "measured_on": date.today().isoformat(),
         "python": platform.python_version(),
         "platform": platform.platform(),
         "processor": platform.processor(),
