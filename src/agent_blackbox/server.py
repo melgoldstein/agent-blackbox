@@ -1,13 +1,22 @@
 import json
 import logging
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import urlparse, parse_qs
 
+from .demo import demo
 from .store import Store
-from .workflow import compare, demo, execute
+from .workflow import compare, execute
 
 LOGGER = logging.getLogger(__name__)
+MAX_REQUEST = 65_536
+READ_AT_MOST = 1_000_000
+
+
+class LocalServer(ThreadingHTTPServer):
+    # With this option Windows lets two servers share a port, and the first one gets every request.
+    allow_reuse_address = os.name != "nt"
 
 
 def make_server(store: Store, port: int = 8765) -> ThreadingHTTPServer:
@@ -28,12 +37,12 @@ def make_server(store: Store, port: int = 8765) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(payload)
 
-        def dispatch(self, write: bool = False) -> None:
+        def dispatch(self, body: bytes | None = None) -> None:
             expected = f"127.0.0.1:{self.server.server_port}"
             if self.headers.get("Host") not in (expected, f"localhost:{self.server.server_port}"):
                 self.send(403, b'{"error":"Invalid local host"}')
                 return
-            if write and (
+            if body is not None and (
                 self.headers.get("Origin")
                 not in (f"http://{expected}", f"http://localhost:{self.server.server_port}")
                 or self.headers.get("Content-Type") != "application/json"
@@ -42,11 +51,10 @@ def make_server(store: Store, port: int = 8765) -> ThreadingHTTPServer:
                 return
             try:
                 route = urlparse(self.path)
-                if write:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    if not 0 < length <= 65536:
-                        raise ValueError("Request must be between 1 and 65536 bytes")
-                    payload = json.loads(self.rfile.read(length))
+                if body is not None:
+                    if not 0 < len(body) <= MAX_REQUEST:
+                        raise ValueError(f"Request must be between 1 and {MAX_REQUEST} bytes")
+                    payload = json.loads(body)
                     if route.path == "/api/demo":
                         result = demo(store).model_dump()
                     elif route.path == "/api/fork":
@@ -90,9 +98,14 @@ def make_server(store: Store, port: int = 8765) -> ThreadingHTTPServer:
             self.dispatch()
 
         def do_POST(self) -> None:
-            self.dispatch(write=True)
+            # Read before any refusal: if the server closes too early, Windows drops its answer.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            self.dispatch(self.rfile.read(max(0, min(length, READ_AT_MOST))))
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return LocalServer(("127.0.0.1", port), Handler)
 
 
 def serve(store: Store, port: int) -> None:

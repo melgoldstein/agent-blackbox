@@ -33,11 +33,18 @@ function drawEvents() {
   }
   if(!$('events').children.length) $('events').append(node('p','No matching events.','muted'));
 }
+function showAnswer() {
+  const event = selectedRun.events.find(event => event.seq === Number($('target').value));
+  $('response').value = event ? pretty(event.result) : '';
+}
 function targets() {
   $('target').replaceChildren(); const checkpoint = Number($('checkpoint').value);
   const nextCheckpoint = selectedRun.events.find(event => event.kind === 'checkpoint' && event.seq > checkpoint)?.seq ?? Infinity;
-  for(const event of selectedRun.events.filter(event => ['tool','model'].includes(event.kind) && event.seq > checkpoint && event.seq < nextCheckpoint)) { const option = node('option',`${event.seq}. ${event.name}`); option.value=event.seq; $('target').append(option); }
-  $('fork').disabled = !$('target').children.length;
+  const events = selectedRun.events.filter(event => ['tool','model'].includes(event.kind) && event.seq > checkpoint && event.seq < nextCheckpoint);
+  for(const event of events) { const option = node('option',`${event.seq}. ${event.name}`); option.value=event.seq; $('target').append(option); }
+  $('fork').disabled = !events.length;
+  if(events.length) $('target').value = (events.find(event => event.kind === 'tool') || events[0]).seq;
+  showAnswer();
 }
 async function openRun(id, keepComparison=false) {
   selectedRun = await api(`/api/runs/${encodeURIComponent(id)}`); selectedEvent=null;
@@ -60,6 +67,7 @@ $('demo').onclick=()=>action(async()=>{const run=await api('/api/demo',{});await
 $('refresh').onclick=()=>action(library);
 $('search').oninput=()=>{if(selectedRun)drawEvents();};
 $('checkpoint').onchange=targets;
+$('target').onchange=showAnswer;
 $('fork').onclick=()=>action(async()=>{const original=selectedRun.id;const response=JSON.parse($('response').value);const run=await api('/api/fork',{run_id:original,event:Number($('target').value),response});await openRun(run.id,true);showComparison(await api(`/api/compare?left=${original}&right=${run.id}`));$('comparison').scrollIntoView({block:'start'});});
 $('replay').onclick=()=>action(async()=>{const original=selectedRun.id;const run=await api('/api/replay',{run_id:original});await openRun(run.id,true);showComparison(await api(`/api/compare?left=${original}&right=${run.id}`));});
 action(async()=>{await library();const runs=await api('/api/runs');if(runs.length)await openRun(runs[0].id);});

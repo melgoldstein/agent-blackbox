@@ -1,10 +1,13 @@
 import json
 import sqlite3
+import time
 from contextlib import contextmanager
 from collections.abc import Iterator
 from pathlib import Path
 
 from .schema import BlackboxError, Event, Run, SCHEMA_VERSION
+
+WAIT_SECONDS = 15
 
 
 class Store:
@@ -13,12 +16,27 @@ class Store:
     def __init__(self, path: Path | str = ".blackbox/traces.sqlite") -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            try:
+                self._prepare()
+                return
+            except sqlite3.OperationalError as error:
+                # SQLite does not wait when two programs switch a new file to WAL at once.
+                if "locked" not in str(error) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.02)
+
+    def _prepare(self) -> None:
+        """Create the tables if needed. Every step may run twice, and the version comes last."""
         with self.connect() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, SCHEMA_VERSION):
                 raise BlackboxError(
                     f"Unsupported database schema {version}; use a compatible release"
                 )
+            if version == SCHEMA_VERSION:
+                return
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, body TEXT NOT NULL)"
@@ -30,7 +48,7 @@ class Store:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path, timeout=15)
+        connection = sqlite3.connect(self.path, timeout=WAIT_SECONDS)
         connection.execute("PRAGMA foreign_keys=ON")
         try:
             with connection:
